@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Бисквитеният Обир VR — Асиметрична Парти Игра</title>
+  <link rel="stylesheet" href="./styles.css" />
+
+  <!-- PeerJS (Fallback транспорт) & QRCode.js -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <!-- Three.js + WebXR модули -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Плавен Fade-Through-Black преход за браузър и синхрон с VR очилата -->
+  <div id="fade-overlay" aria-hidden="true"></div>
+
+  <!-- Обща горна лента -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-emoji">🍪</span>
+      <div>
+        <div class="brand-title">Бисквитеният Обир VR</div>
+        <div class="brand-sub">1 VR Пазител vs Мобилни Крадци</div>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div id="net-badge" class="net-badge state-idle">
+        <span class="dot"></span>
+        <span id="net-text">Готов</span>
+      </div>
+      <button id="btn-mute" class="btn btn-ghost" type="button">🔊 Звук</button>
+      <button id="btn-fullscreen" class="btn btn-ghost" type="button">⛶ Цял екран</button>
+    </div>
+  </header>
+
+  <!-- 1. НАЧАЛЕН ЕКРАН + ПРАВИЛА ЗА 30 СЕКУНДИ -->
+  <main id="landing-screen" class="screen active">
+    <section class="hero-card glass">
+      <div class="pill-tag">🎉 WebXR + Мобилна HTML5 Парти Игра • 3–10 мин</div>
+      <h1>Опазете Златните бисквитки… или ги откраднете!</h1>
+      <p class="hero-lead">
+        Един играч влиза с VR очила (или на лаптоп), а останалите се включват за секунди от телефона си чрез QR код — без инсталация!
+      </p>
+
+      <div id="rules-grid" class="rules-grid"></div>
+
+      <div class="landing-cta">
+        <button id="btn-start-as-host" class="btn btn-primary btn-lg" type="button">
+          🥽 Стартирай като VR Пазител (Хост)
+        </button>
+        <button id="btn-open-join" class="btn btn-accent btn-lg" type="button">
+          📱 Влез от телефон с код
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- 2. ЕКРАН ЗА VR ПАЗИТЕЛ / ХОСТ -->
+  <section id="host-screen" class="screen">
+    <div id="vr-canvas-container" class="vr-canvas-container" aria-label="3D WebXR Сцена"></div>
+
+    <!-- Горен мини HUD върху 3D сцената -->
+    <div class="host-hud">
+      <div class="hud-stat"><span>⏱ Време</span><strong id="host-timer">05:00</strong></div>
+      <div class="hud-stat"><span>🍪 Бисквитки</span><strong id="host-cookies">8/8</strong></div>
+      <div class="hud-stat"><span>🛡️ Точки</span><strong id="host-score">0</strong></div>
+      <button id="btn-toggle-host-panel" class="btn btn-ghost btn-sm" type="button">⚙️ Панел</button>
+    </div>
+
+    <div id="host-toast" class="host-toast"></div>
+
+    <!-- Страничен контролен панел за хоста -->
+    <aside id="host-side-panel" class="host-panel glass">
+      <div class="panel-section">
+        <div class="panel-title-row">
+          <h3>📱 Свържи телефоните</h3>
+          <span id="host-room-code" class="room-code-pill">-----</span>
+        </div>
+        <div id="host-qr-box" class="qr-box"></div>
+        <div class="url-row">
+          <input id="host-join-url" type="text" readonly aria-label="Линк за присъединяване" />
+          <button id="btn-copy-link" class="btn btn-ghost btn-sm" type="button">📋</button>
+          <button id="btn-big-qr" class="btn btn-ghost btn-sm" type="button">🔍 QR</button>
+        </div>
+        <div id="host-transport-info" class="transport-note">heyVR Arena / PeerJS</div>
+      </div>
+
+      <div class="panel-section">
+        <h3>🎮 Ниво и Управление</h3>
+        <select id="host-level-select" class="select-input">
+          <option value="level1" selected>Ниво 1: Сладката пекарна (5 мин)</option>
+          <option value="level2">Ниво 2: Звездният трезор (10 мин)</option>
+          <option value="quick3">Бърз рунд: Сладката пекарна (3 мин)</option>
+        </select>
+
+        <div class="btn-row">
+          <button id="btn-start-match" class="btn btn-primary" type="button">▶️ Старт</button>
+          <button id="btn-pause-match" class="btn btn-ghost" type="button" disabled>⏸️ Пауза</button>
+          <button id="btn-restart-match" class="btn btn-ghost" type="button">🔄 Рестарт</button>
+        </div>
+
+        <button id="btn-add-bot" class="btn btn-ghost btn-block" type="button">
+          🤖 + Добави AI Бот-Крадец (за тест)
+        </button>
+      </div>
+
+      <div class="panel-section">
+        <h3>🥽 WebXR и Смяна на среда (Fade)</h3>
+        <div class="btn-row">
+          <button id="btn-enter-vr" class="btn btn-accent" type="button" disabled>🥽 Влез във VR</button>
+          <button id="btn-enter-ar" class="btn btn-ghost" type="button" disabled>🌐 Passthrough AR</button>
+        </div>
+        <div class="env-row">
+          <button class="btn btn-ghost btn-sm" data-env-switch="bakery" type="button">🥐 Пекарна</button>
+          <button class="btn btn-ghost btn-sm" data-env-switch="space" type="button">🚀 Космос</button>
+          <button class="btn btn-ghost btn-sm" data-env-switch="garden" type="button">🏮 Градина</button>
+        </div>
+        <p class="hint-small">Десктоп тест: влачете с мишката за оглеждане, кликнете върху крадец за улавяне.</p>
+      </div>
+
+      <div class="panel-section">
+        <h3>👥 Свързани Крадци</h3>
+        <div id="host-players-list" class="players-list"></div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- 3. МОБИЛЕН ЕКРАН ЗА ВЛИЗАНЕ -->
+  <section id="mobile-join-screen" class="screen">
+    <div class="join-card glass">
+      <h2>🕵️ Присъедини се като Крадец</h2>
+      <p>Въведете 5-символния код от екрана на VR Пазителя и вашето име:</p>
+
+      <label class="field-label" for="join-room-input">Код на стаята</label>
+      <input id="join-room-input" class="text-input code-input" maxlength="8" placeholder="напр. ABC12" />
+
+      <label class="field-label" for="join-name-input">Вашето име</label>
+      <div class="url-row">
+        <input id="join-name-input" class="text-input" maxlength="16" placeholder="напр. Бисквитко" />
+        <button id="btn-random-name" class="btn btn-ghost" type="button" title="Случайно име">🎲</button>
+      </div>
+
+      <div id="join-error" class="error-text"></div>
+
+      <button id="btn-join-submit" class="btn btn-primary btn-lg btn-block" type="button">
+        🔗 Влез като Крадец
+      </button>
+      <button id="btn-back-landing" class="btn btn-ghost btn-block" type="button">← Назад</button>
+    </div>
+  </section>
+
+  <!-- 4. МОБИЛЕН КОНТРОЛЕР (В ИГРА) -->
+  <section id="mobile-play-screen" class="screen">
+    <div class="mob-container">
+      <div class="mob-stats-bar glass">
+        <div><span>⏱</span><strong id="mob-timer">05:00</strong></div>
+        <div><span>🍪</span><strong id="mob-cookies">8/8</strong></div>
+        <div><span>⭐</span><strong id="mob-score">0 т.</strong></div>
+        <div><span>🎒</span><strong id="mob-steals">0</strong></div>
+        <button id="btn-mobile-leave" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+
+      <div id="mob-status-banner" class="mob-status glass">⏳ Изчакваме старт...</div>
+      <div id="mob-feedback" class="mob-feedback"></div>
+
+      <!-- Жив радар с погледа на Пазителя -->
+      <div class="radar-card glass">
+        <div class="radar-caption">Радар около Пазителя (жълтото = накъде гледа)</div>
+        <canvas id="mob-radar" width="320" height="190"></canvas>
+      </div>
+
+      <!-- Избор на коридор 1-6 -->
+      <div id="mob-lane-grid" class="lane-grid"></div>
+
+      <!-- Действия на крадеца -->
+      <div class="mob-actions">
+        <button id="btn-mob-attack" class="btn-attack" type="button" disabled>
+          <span>🏃 ПРАТИ КРАДЕЦ!</span>
+          <small id="cd-attack">Готов!</small>
+        </button>
+
+        <div class="mob-abilities">
+          <button id="btn-mob-decoy" class="btn-ability" type="button" disabled>
+            <span>🎭 Примамка</span>
+            <small id="cd-decoy">Готово</small>
+          </button>
+          <button id="btn-mob-smoke" class="btn-ability" type="button" disabled>
+            <span>🌫️ Димна пелена</span>
+            <small id="cd-smoke">Готово</small>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Модал за голям QR код -->
+  <div id="qr-modal" class="modal">
+    <div class="modal-card glass">
+      <h3>📱 Сканирай с телефона си</h3>
+      <div id="qr-modal-box" class="qr-box big"></div>
+      <div class="modal-code">Код: <strong id="qr-modal-code">-----</strong></div>
+      <button id="btn-close-qr" class="btn btn-primary" type="button">Затвори</button>
+    </div>
+  </div>
+
+  <!-- Модал за край на рунда -->
+  <div id="end-modal" class="modal">
+    <div class="modal-card glass">
+      <h2 id="end-title">Край на рунда!</h2>
+      <p id="end-subtitle"></p>
+      <div id="end-leaderboard" class="leaderboard"></div>
+      <div class="btn-row">
+        <button id="btn-play-again" class="btn btn-ghost" type="button">🔄 Играй пак</button>
+        <button id="btn-next-level" class="btn btn-primary" type="button">🚀 Следващо ниво</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
